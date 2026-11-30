@@ -1,0 +1,6 @@
+{
+  "name": "PhishGuard",
+  "description": "A phishing detector for URLs and emails with explainability, out-of-distribution generalization testing, and evasion robustness analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

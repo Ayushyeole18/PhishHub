@@ -1,0 +1,93 @@
+/* PhishGuard dark theme styling — #0E1117 base with #22D3EE cyan accent */
+
+:root {
+  --pg-bg: #0E1117;
+  --pg-surface: #161B26;
+  --pg-border: #263042;
+  --pg-accent: #22D3EE;
+  --pg-text: #E6EDF3;
+  --pg-muted: #94A3B8;
+  --pg-danger: #F87171;
+  --pg-warn: #FBBF24;
+  --pg-safe: #34D399;
+}
+
+.stApp {
+  background-color: var(--pg-bg);
+  color: var(--pg-text);
+}
+
+.pg-card {
+  background-color: var(--pg-surface);
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.pg-card-accent {
+  border-left: 4px solid var(--pg-accent);
+}
+
+.pg-url-box {
+  font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+  font-size: 0.92rem;
+  background-color: #0B0F17;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  padding: 0.65rem 0.9rem;
+  color: var(--pg-accent);
+  word-break: break-all;
+  user-select: all;
+}
+
+.pg-badge {
+  display: inline-block;
+  font-weight: 700;
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  padding: 0.35rem 0.85rem;
+  border-radius: 8px;
+  text-transform: uppercase;
+}
+
+.pg-badge-phishing {
+  background-color: rgba(248, 113, 113, 0.16);
+  color: var(--pg-danger);
+  border: 1px solid var(--pg-danger);
+}
+
+.pg-badge-suspicious {
+  background-color: rgba(251, 191, 36, 0.16);
+  color: var(--pg-warn);
+  border: 1px solid var(--pg-warn);
+}
+
+.pg-badge-safe {
+  background-color: rgba(52, 211, 153, 0.16);
+  color: var(--pg-safe);
+  border: 1px solid var(--pg-safe);
+}
+
+.pg-demo-banner {
+  background-color: rgba(248, 113, 113, 0.15);
+  border: 2px solid var(--pg-danger);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  color: #FECACA;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.pg-disclaimer {
+  font-size: 0.82rem;
+  color: var(--pg-muted);
+  border-top: 1px solid var(--pg-border);
+  padding-top: 0.65rem;
+  margin-top: 1.5rem;
+}
+
+.pg-muted {
+  color: var(--pg-muted);
+  font-size: 0.9rem;
+}

@@ -1,0 +1,58 @@
+{{DEMO_BANNER}}# PhishGuard Evaluation Results
+
+Generated at: `{{GENERATED_AT}}`  
+All numbers below were generated automatically by `generate_docs.py` from `reports/*.json`.
+
+## 1. Datasets Used
+
+| Task | Training Source | Cleaned Rows | Phishing / Benign | OOD Source | OOD Rows |
+| --- | --- | --- | --- | --- | --- |
+| URL | `{{URL_TRAIN_SOURCE}}` | {{URL_CLEANED_ROWS}} | {{URL_PHISH_COUNT}} / {{URL_BENIGN_COUNT}} ({{URL_PHISH_RATE}}) | `{{URL_OOD_PHISH_SOURCE}}` + `{{URL_OOD_BENIGN_SOURCE}}` | {{URL_OOD_ROWS}} |
+| Email | `{{EMAIL_TRAIN_SOURCE}}` | {{EMAIL_CLEANED_ROWS}} | {{EMAIL_PHISH_COUNT}} / {{EMAIL_BENIGN_COUNT}} ({{EMAIL_PHISH_RATE}}) | `{{EMAIL_OOD_SOURCE}}` (`{{EMAIL_OOD_SPLIT_TYPE}}`) | {{EMAIL_OOD_ROWS}} |
+
+- URL cleaning notes: {{URL_CLEANING_NOTES}}
+- Email cleaning notes: {{EMAIL_CLEANING_NOTES}}
+
+## 2. Generalization: In-Distribution vs Out-of-Distribution (Layer 2)
+
+| Classifier | Split | Accuracy | Precision | Recall | F1 | ROC-AUC | Confusion Matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| URL (`{{URL_MODEL_NAME}}`) | In-Dist Test | {{URL_IN_ACC}} | {{URL_IN_PREC}} | {{URL_IN_REC}} | {{URL_IN_F1}} | {{URL_IN_AUC}} | {{URL_IN_CM}} |
+| URL (`{{URL_MODEL_NAME}}`) | OOD Test | {{URL_OOD_ACC}} | {{URL_OOD_PREC}} | {{URL_OOD_REC}} | {{URL_OOD_F1}} | {{URL_OOD_AUC}} | {{URL_OOD_CM}} |
+| Email (`{{EMAIL_MODEL_NAME}}`) | In-Dist Test | {{EMAIL_IN_ACC}} | {{EMAIL_IN_PREC}} | {{EMAIL_IN_REC}} | {{EMAIL_IN_F1}} | {{EMAIL_IN_AUC}} | {{EMAIL_IN_CM}} |
+| Email (`{{EMAIL_MODEL_NAME}}`) | OOD Test | {{EMAIL_OOD_ACC}} | {{EMAIL_OOD_PREC}} | {{EMAIL_OOD_REC}} | {{EMAIL_OOD_F1}} | {{EMAIL_OOD_AUC}} | {{EMAIL_OOD_CM}} |
+
+- URL Baseline (Logistic Regression In-Dist F1): {{URL_LR_IN_F1}} | GroupKFold Train CV F1: {{URL_CV_F1_MEAN}} (+/- {{URL_CV_F1_STD}})
+- Email Validation F1 Comparison: LogisticRegression={{EMAIL_LR_VAL_F1}}, ComplementNB={{EMAIL_NB_VAL_F1}}
+- URL interpretation: {{URL_OOD_INTERPRETATION}}
+- Email interpretation: {{EMAIL_OOD_INTERPRETATION}}
+- Leakage warnings (URL): {{URL_LEAKAGE_WARNINGS}}
+- Leakage warnings (Email): {{EMAIL_LEAKAGE_WARNINGS}}
+
+## 3. Evasion & Adversarial Training (Layer 3)
+
+### URL Evasion (tested on {{URL_EVASION_SAMPLE}} phishing URLs)
+{{URL_EVASION_TABLE}}
+
+- Hardest-hitting URL mutation: `{{URL_STRONGEST_MUTATION}}` (evasion rate: {{URL_STRONGEST_EVASION_RATE}}).
+- {{URL_ADV_INTERPRETATION}}
+
+### Email Evasion (tested on {{EMAIL_EVASION_SAMPLE}} phishing emails)
+{{EMAIL_EVASION_TABLE}}
+
+- Hardest-hitting Email mutation: `{{EMAIL_STRONGEST_MUTATION}}` (evasion rate: {{EMAIL_STRONGEST_EVASION_RATE}}).
+- {{EMAIL_ADV_INTERPRETATION}}
+
+## 4. Global Explainability Summary (Layer 1)
+
+- **URL method:** `{{URL_EXPL_METHOD}}` — Top features: {{URL_TOP_FEATURES}}
+- **Email method:** `{{EMAIL_EXPL_METHOD}}`
+  - Top phishing terms: {{EMAIL_TOP_PHISH_TOKENS}}
+  - Top benign terms: {{EMAIL_TOP_BENIGN_TOKENS}}
+
+## 5. Threshold Tuning & Estimated False Alarms
+
+| Task | Default Thresh (0.50) Recall | Default FP / 1,000 Benign | Recommended Thresh | Recommended Recall | Recommended Precision | Recommended FP / 1,000 Benign |
+| --- | --- | --- | --- | --- | --- | --- |
+| URL | {{URL_DEF_RECALL}} | {{URL_DEF_FP1000}} | {{URL_REC_THRESH}} | {{URL_REC_RECALL}} | {{URL_REC_PREC}} | {{URL_REC_FP1000}} |
+| Email | {{EMAIL_DEF_RECALL}} | {{EMAIL_DEF_FP1000}} | {{EMAIL_REC_THRESH}} | {{EMAIL_REC_RECALL}} | {{EMAIL_REC_PREC}} | {{EMAIL_REC_FP1000}} |

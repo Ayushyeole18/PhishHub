@@ -1,0 +1,236 @@
+{{DEMO_BANNER}}# PhishGuard Explained (Plain-English Study Guide)
+
+> **Reminder:** Never invent numbers. Every metric in this document was inserted by `generate_docs.py` from `reports/*.json` generated at `{{GENERATED_AT}}`. If asked during an interview whether you used AI coding tools while building this project, be honest and transparent — explain how you used them as a pair-programming/drafting aid while owning, testing, and understanding every line and trade-off.
+
+---
+
+## 1. The Problem in Plain Words
+
+**Phishing** is social engineering where an attacker sends a deceptive email, message, or link pretending to be a trusted organization (a bank, IT helpdesk, delivery service, or cloud provider) to trick a person into giving away passwords, payment details, or running malware.
+
+Most beginner ML phishing projects train one classifier on one public dataset, see 98% accuracy on a random split, and declare victory. In real cybersecurity operations, that is dangerous for three reasons:
+1. **No explanation:** A Security Operations Center (SOC) analyst cannot trust a silent score of `0.91` without knowing *why* it fired.
+2. **Hidden leakage and distribution shift:** Random train/test splits put URLs from the same phishing domain into both train and test, and email corpora contain dead-giveaway source headers (like Enron metadata). When tested on a *different* data source, accuracy often drops sharply.
+3. **Adaptive attackers:** Unlike spam from 2005, phishing attackers actively edit their links and emails (adding HTTPS, swapping `.xyz` to `.com`, softening urgent wording) to slip past detectors.
+
+**PhishGuard** tackles both **URLs** and **Email text** together, and wraps every classifier in three self-questioning layers: **Explainability**, **Out-of-Distribution Generalization**, and **Adversarial Evasion & Hardening**.
+
+---
+
+## 2. End-to-End Story
+
+1. **Shared Core (`phishguard_core.py`):** One Python module holds all URL lexical feature extraction, email cleaning, adversarial mutations, URL defanging, and prediction helpers. Both the Colab training notebook and the Streamlit UI import it directly so training and serving never drift apart.
+2. **Reproducible Training (`notebooks/phishguard_colab.ipynb`):** Runs smoke tests first, downloads public datasets with automatic fallbacks, cleans and deduplicates rows, splits URLs by **registered domain** (`GroupShuffleSplit`), compares baselines against stronger models on validation data, evaluates on independent Out-of-Distribution (OOD) sources, attacks both models with realistic evasion mutations, runs adversarial training, computes SHAP explanations (with safe fallbacks), tunes recall-favoring thresholds, and zips `models/` + `reports/`.
+3. **Interactive App (`app/app.py`):** A dark-themed Streamlit app where anyone can inspect URLs/emails safely (URLs are never fetched and always displayed defanged), stress-test mutations live in the **Robustness Lab**, and browse the real evaluation metrics from `reports/*.json`.
+4. **Automated Docs & CI (`generate_docs.py`, `tests/test_core.py`, `.github/workflows/ci.yml`):** Automated pytest checks verify offline behavior and zero-NaN features on every commit, and `generate_docs.py` fills all documentation strictly from `reports/*.json`.
+
+---
+
+## 3. File-by-File Tour
+
+| File | Purpose |
+| --- | --- |
+| `phishguard_core.py` | Single source of truth for 29 URL lexical features, email cleaning, 8 URL mutations, 5 email mutations, defanging, verdict bands, and `predict_url` / `predict_email`. |
+| `notebooks/phishguard_colab.ipynb` | End-to-end training, validation, OOD generalization, evasion testing, adversarial training, SHAP, threshold tuning, and artifact export. |
+| `app/app.py` | Streamlit UI with 4 pages: Detector, Robustness Lab, Model Report, and About. |
+| `app/style.css` & `.streamlit/config.toml` | Dark UI styling (`#0E1117` surface, `#22D3EE` cyan accent, monospace defanged URL boxes). |
+| `tests/test_core.py` | Pytest suite verifying feature dimensions, finite outputs, defanging, mutations, prediction bounds, and strict zero-network execution. |
+| `.github/workflows/ci.yml` | GitHub Actions workflow running `pytest` on push and pull request. |
+| `generate_docs.py` | Reads `reports/*.json` and compiles templates into `docs/RESULTS.md`, `docs/PROJECT_EXPLAINED.md`, `docs/INTERVIEW_QA.md`, and `README.md`. |
+| `templates/*.tmpl` | Markdown templates with `{{placeholders}}` so no metric is ever hand-typed or invented. |
+
+---
+
+## 4. Datasets and Cleaning Problems Found
+
+### Dataset Summary Table
+
+| Task | Training Source | Raw Rows | NaNs Removed | Duplicates Removed | Cleaned Rows | Phishing / Benign | Unique Domains | OOD Source | OOD Rows |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| URL | `{{URL_TRAIN_SOURCE}}` | {{URL_RAW_ROWS}} | {{URL_NANS_REMOVED}} | {{URL_DUPS_REMOVED}} | {{URL_CLEANED_ROWS}} | {{URL_PHISH_COUNT}} / {{URL_BENIGN_COUNT}} | {{URL_UNIQUE_DOMAINS}} | `{{URL_OOD_PHISH_SOURCE}}` + `{{URL_OOD_BENIGN_SOURCE}}` | {{URL_OOD_ROWS}} |
+| Email | `{{EMAIL_TRAIN_SOURCE}}` | {{EMAIL_RAW_ROWS}} | {{EMAIL_NANS_REMOVED}} | {{EMAIL_DUPS_REMOVED}} | {{EMAIL_CLEANED_ROWS}} | {{EMAIL_PHISH_COUNT}} / {{EMAIL_BENIGN_COUNT}} | N/A | `{{EMAIL_OOD_SOURCE}}` (`{{EMAIL_OOD_SPLIT_TYPE}}`) | {{EMAIL_OOD_ROWS}} |
+
+Public phishing datasets are messy: they mix inconsistent label formats (`"phishing"`, `"bad"`, `1`, `0`, `"Safe Email"`), contain duplicate URLs and forwarded email chains, include HTML tags, and sometimes leak corpus headers (like Enron `X-Origin:` lines). PhishGuard normalizes labels defensively, removes NaNs and exact duplicates, strips HTML/headers from emails, and groups URLs by registered domain before splitting (`train={{URL_TRAIN_ROWS}}`, `val={{URL_VAL_ROWS}}`, `test={{URL_TEST_ROWS}}`). Notes from this run — URL: {{URL_CLEANING_NOTES}} | Email: {{EMAIL_CLEANING_NOTES}}
+
+---
+
+## 5. Every URL Feature Explained (All 29 Lexical Features)
+
+All 29 features are extracted purely from the URL string without sending a single network packet.
+
+| # | Feature | Example Trigger | Why Phishing Often Shows It |
+| --- | --- | --- | --- |
+| 1 | `url_length` | 115-char link | Long URLs hide the true host on mobile/email screens and carry encoded victim IDs. |
+| 2 | `hostname_length` | `secure-login.paypal.verify-account.xyz` | Attackers pack fake brand and action words into long subdomains. |
+| 3 | `path_length` | `/portal/auth/v2/session/confirm/index.php` | Deep paths imitate enterprise web apps or hide compromised CMS directories. |
+| 4 | `query_length` | `?email=victim@corp.com&token=8a9f...` | Phishing kits pass pre-filled victim emails and tracking tokens in query strings. |
+| 5 | `count_dot` | `a.b.c.d.evil.xyz` (5 dots) | Extra dots indicate stacked subdomains or fake `.com.` segments before the real host. |
+| 6 | `count_hyphen` | `paypal-account-security-check.com` | Legitimate brands rarely chain many hyphens in one hostname. |
+| 7 | `count_underscore` | `/verify_user_account_2026.php` | Common in hastily written phishing kit file paths. |
+| 8 | `count_slash` | `http://a.com/x/y/z/w/login` | Compromised websites host phishing kits inside deep nested directories. |
+| 9 | `count_digit` | `http://paypa1-98421.xyz/3928` | Random campaign IDs, raw IPs, or lookalike digits (`0` for `o`, `1` for `l`). |
+| 10 | `count_at` | `http://paypal.com@evil.xyz` | Browsers ignore text before `@` as userinfo and navigate to `evil.xyz`. |
+| 11 | `count_question` | `?id=1` | Signals dynamic query parameters used to personalize phishing pages. |
+| 12 | `count_equal` | `?a=1&b=2&c=3` | Counts parameter assignments common in tracking/redirect links. |
+| 13 | `count_ampersand` | `?a=1&b=2&c=3` | Multiple chained query parameters. |
+| 14 | `count_percent` | `%2F%6C%6F%67%69%6E` | URL percent-encoding hides keywords or redirect targets from naive filters. |
+| 15 | `count_hash` | `#victim@company.com` | Phishing kits use URL fragments (`#`) to auto-fill victim emails client-side without hitting server logs. |
+| 16 | `digit_to_letter_ratio` | `849201a.xyz` | High digit ratios resemble machine-generated or DGA (Domain Generation Algorithm) hosts. |
+| 17 | `is_ip_host` | `http://192.168.45.12/login` | Legitimate consumer login pages almost never use raw IP addresses. |
+| 18 | `has_at_symbol` | `http://bank.com@1.2.3.4` | Binary indicator for the `@` userinfo deception trick. |
+| 19 | `num_subdomains` | `login.secure.bank.evil.xyz` (3) | Attackers create cheap subdomains on compromised or throwaway domains. |
+| 20 | `is_suspicious_tld` | `.xyz`, `.tk`, `.top`, `.click` | Cheap or lightly moderated TLDs have higher abuse rates (weak signal alone, useful in combination). |
+| 21 | `is_https` | `https://...` vs `http://...` | **Critical caveat:** HTTPS alone is NOT safe; modern phishing routinely uses free TLS certs. |
+| 22 | `suspicious_keyword_count` | `login`, `verify`, `secure`, `password`, `wallet` | Credential-harvesting links repeatedly invoke urgency/authentication terms. |
+| 23 | `brand_in_subdomain_or_path` | `paypal.verify-me.xyz` | Strong impersonation cue when a famous brand appears outside the registered domain. |
+| 24 | `is_shortener` | `bit.ly/3xFake` | Shorteners conceal the true landing domain until clicked. |
+| 25 | `hostname_entropy` | `x9k2m8q4z1.xyz` (~3.3+ bits) | High Shannon entropy flags randomly generated hostnames. |
+| 26 | `path_entropy` | `/a9F2kL0pQ8zX` | Random hashes or obfuscated script paths increase path entropy. |
+| 27 | `has_punycode` | `xn--pypal-4ve.com` | Punycode encodes Unicode lookalike characters (IDN homograph attacks). |
+| 28 | `has_double_slash_in_path` | `http://good.com//http://evil.xyz` | Signals open-redirect or path-parsing obfuscation. |
+| 29 | `has_port` | `http://evil.xyz:8080/login` | Non-standard ports are common on attacker-controlled VPS instances and rare on consumer banking sites. |
+
+---
+
+## 6. Email Pipeline & TF-IDF in Simple Words
+
+Before modeling, `clean_email_text()` strips HTML/scripts, deletes obvious dataset boilerplate headers (like `X-Origin:`), lowercases everything, replaces links with `<URL>`, and normalizes digits to `<NUM>`.
+
+**TF-IDF** (Term Frequency–Inverse Document Frequency) turns each email into a numeric vector:
+- **TF (Term Frequency):** How often a word or 2-word phrase (`ngram_range=(1, 2)`) appears in *this* email (using `sublinear_tf=True` so repeating a word 10 times doesn't give 10x weight).
+- **IDF (Inverse Document Frequency):** Down-weights generic words that appear in almost every email (like `"the"`, `"hello"`, `"regards"`) and up-weights distinctive terms (like `"verify account"`, `"password expires"`, `"<url>"`).
+
+We cap the vocabulary at 50,000 features and compare **Logistic Regression** (validation F1: {{EMAIL_LR_VAL_F1}}) against **Complement Naive Bayes** (validation F1: {{EMAIL_NB_VAL_F1}}), picking the winner strictly on validation data (`{{EMAIL_MODEL_NAME}}`).
+
+---
+
+## 7. SHAP Explainability in Simple Words (With a Worked Example)
+
+**SHAP** (SHapley Additive exPlanations) borrows a fairness idea from cooperative game theory: imagine all 29 URL features are players on a team working together to produce a phishing probability. SHAP measures each feature's average marginal contribution across different subsets of features, so all contributions sum cleanly from the baseline prediction to the final score.
+
+**Worked Example:** Suppose the average baseline phishing probability is `0.50`, and we inspect `hxxp://paypal[.]verify-account[.]xyz/login`:
+- `brand_in_subdomain_or_path = 1` pushes the score **+0.19** (biggest risk driver)
+- `is_suspicious_tld = 1` (`.xyz`) pushes **+0.11**
+- `suspicious_keyword_count = 2` (`verify`, `login`) pushes **+0.09**
+- `is_https = 0` pushes **+0.05**
+- Final probability ≈ `0.94` (`PHISHING`).
+
+Because TreeSHAP can break across library versions or run slowly on large datasets, PhishGuard runs SHAP on at most 200 test rows, handles both list and 3D-array SHAP outputs, and falls back safely to permutation importance / linear coefficients. In this run:
+- **URL Explainability (`{{URL_EXPL_METHOD}}`):** Top features were {{URL_TOP_FEATURES}}.
+- **Email Explainability (`{{EMAIL_EXPL_METHOD}}`):** Top phishing terms were {{EMAIL_TOP_PHISH_TOKENS}}, while top benign terms were {{EMAIL_TOP_BENIGN_TOKENS}}.
+
+---
+
+## 8. All Test Results & Plain-English Takeaways
+
+### Table A: Layer 2 — Generalization (In-Distribution vs Out-of-Distribution)
+
+| Model | In-Dist Acc | In-Dist Prec | In-Dist Rec | In-Dist F1 | In-Dist AUC | OOD Acc | OOD Prec | OOD Rec | OOD F1 | OOD AUC | F1 Drop |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| URL (`{{URL_MODEL_NAME}}`) | {{URL_IN_ACC}} | {{URL_IN_PREC}} | {{URL_IN_REC}} | {{URL_IN_F1}} | {{URL_IN_AUC}} | {{URL_OOD_ACC}} | {{URL_OOD_PREC}} | {{URL_OOD_REC}} | {{URL_OOD_F1}} | {{URL_OOD_AUC}} | {{URL_F1_DROP}} |
+| Email (`{{EMAIL_MODEL_NAME}}`) | {{EMAIL_IN_ACC}} | {{EMAIL_IN_PREC}} | {{EMAIL_IN_REC}} | {{EMAIL_IN_F1}} | {{EMAIL_IN_AUC}} | {{EMAIL_OOD_ACC}} | {{EMAIL_OOD_PREC}} | {{EMAIL_OOD_REC}} | {{EMAIL_OOD_F1}} | {{EMAIL_OOD_AUC}} | {{EMAIL_F1_DROP}} |
+
+{{URL_OOD_INTERPRETATION}} {{EMAIL_OOD_INTERPRETATION}} URL domain overlap between train and OOD was {{URL_DOMAIN_OVERLAP}} domains, and email exact cleaned-text overlap was {{EMAIL_EXACT_OVERLAP}} messages.
+
+### Table B: Layer 3 — URL Evasion Test (Sample = {{URL_EVASION_SAMPLE}} Phishing URLs)
+
+{{URL_EVASION_TABLE}}
+
+This table tests how much the URL detector drops when an attacker edits known phishing links without changing their malicious intent. The most damaging single or combined mutation was `{{URL_STRONGEST_MUTATION}}` with an evasion rate of {{URL_STRONGEST_EVASION_RATE}}. {{URL_ADV_INTERPRETATION}}
+
+### Table C: Layer 3 — Email Evasion Test (Sample = {{EMAIL_EVASION_SAMPLE}} Phishing Emails)
+
+{{EMAIL_EVASION_TABLE}}
+
+This table shows how sensitive the TF-IDF email model is to simple attacker rewrites like stripping urgency words, swapping synonyms, obfuscating links, or padding with benign office chatter ("good-word attack"). The strongest evasion mutation was `{{EMAIL_STRONGEST_MUTATION}}` (evasion rate: {{EMAIL_STRONGEST_EVASION_RATE}}). {{EMAIL_ADV_INTERPRETATION}}
+
+### Table D: Adversarial Training Summary
+
+| Task | Clean F1 Before | Clean F1 After | Clean F1 Delta | Combined-Mutation Recall Before | Combined-Mutation Recall After | Robustness Gain |
+| --- | --- | --- | --- | --- | --- | --- |
+| URL | {{URL_ADV_CLEAN_BEFORE}} | {{URL_ADV_CLEAN_AFTER}} | {{URL_ADV_CLEAN_DELTA}} | {{URL_ADV_COMB_BEFORE}} | {{URL_ADV_COMB_AFTER}} | {{URL_ADV_GAIN}} |
+| Email | {{EMAIL_ADV_CLEAN_BEFORE}} | {{EMAIL_ADV_CLEAN_AFTER}} | {{EMAIL_ADV_CLEAN_DELTA}} | {{EMAIL_ADV_COMB_BEFORE}} | {{EMAIL_ADV_COMB_AFTER}} | {{EMAIL_ADV_GAIN}} |
+
+Adversarial training exposes the classifier to mutated phishing examples during training so it relies less on fragile shortcuts (like HTTP-only or a few urgency buzzwords). We explicitly measure BOTH the robustness gain on mutated attacks and the clean-test F1 trade-off so we never hide accuracy regressions.
+
+### Table E: Threshold Tuning & False Alarms per 1,000 Benign Items
+
+| Task | Default (0.50) Recall | Default FP / 1,000 Benign | Recommended Threshold | Recommended Recall | Recommended Precision | Recommended FP / 1,000 Benign |
+| --- | --- | --- | --- | --- | --- | --- |
+| URL | {{URL_DEF_RECALL}} | {{URL_DEF_FP1000}} | {{URL_REC_THRESH}} | {{URL_REC_RECALL}} | {{URL_REC_PREC}} | {{URL_REC_FP1000}} |
+| Email | {{EMAIL_DEF_RECALL}} | {{EMAIL_DEF_FP1000}} | {{EMAIL_REC_THRESH}} | {{EMAIL_REC_RECALL}} | {{EMAIL_REC_PREC}} | {{EMAIL_REC_FP1000}} |
+
+In cybersecurity, missing a phishing email (False Negative) can lead to account compromise, whereas flagging a safe email (False Positive) creates SOC analyst fatigue or blocks legitimate business mail. Tuning the threshold on the validation set lets an organization choose its exact operational balance and translate precision/recall directly into expected false alarms per 1,000 safe items.
+
+---
+
+## 9. Metrics Explained With Your Real Results
+
+- **Precision:** Out of everything PhishGuard flagged as phishing, what fraction truly was phishing? (URL In-Dist: {{URL_IN_PREC}}, Email In-Dist: {{EMAIL_IN_PREC}}.) Low precision annoys users and overwhelms SOC analysts.
+- **Recall (Sensitivity / True Positive Rate):** Out of all real phishing items, what fraction did we catch? (URL In-Dist: {{URL_IN_REC}}, Email In-Dist: {{EMAIL_IN_REC}}.) Low recall lets real attacks reach employees.
+- **F1 Score:** Harmonic mean of precision and recall — punishes a model if either precision or recall collapses. (URL In-Dist: {{URL_IN_F1}}, Email In-Dist: {{EMAIL_IN_F1}}.)
+- **ROC-AUC:** Probability that a random phishing item gets a higher risk score than a random benign item across *all* thresholds. (URL In-Dist: {{URL_IN_AUC}}, Email In-Dist: {{EMAIL_IN_AUC}}.)
+- **Confusion Matrix (`TN, FP, FN, TP`):** Raw error counts (URL In-Dist: {{URL_IN_CM}}; Email In-Dist: {{EMAIL_IN_CM}}). Always check raw counts alongside percentages!
+
+---
+
+## 10. Honest Limitations & What NOT to Claim
+
+- **Do NOT claim "production ready":** PhishGuard is an educational triage prototype, not a replacement for enterprise Secure Email Gateways (SEGs) like Proofpoint, Mimecast, or Microsoft Defender for Office 365.
+- **Text-only blind spots:** PhishGuard never checks SPF/DKIM/DMARC authentication, sender IP reputation, domain registration age (WHOIS), TLS certificate history, HTTP redirect chains, QR codes, PDF/Office attachments, or webpage visual clones.
+- **Static snapshot:** Phishing lures evolve daily (tax season, AI-written spear phishing, newly compromised domains). Without continuous retraining and feedback loops, performance drifts downward.
+- **Proxy OOD caveats:** If `{{EMAIL_OOD_SPLIT_TYPE}}` is `proxy_source_split` or `demo_fallback`, state clearly that a second independent email corpus was not reachable in that run.
+
+---
+
+## 11. Future Work
+
+1. Combine lexical/text models with safe enrichment signals (SPF/DKIM/DMARC pass/fail headers, WHOIS domain age, passive DNS reputation).
+2. Add probability calibration (Platt scaling / isotonic regression) so a `0.80` score reliably means 80% empirical phishing rate.
+3. Evaluate compact transformer encoders (e.g., DistilBERT) strictly against the TF-IDF baseline on latency, memory, and OOD robustness.
+4. Track concept drift over time using weekly OpenPhish snapshots and human-in-the-loop SOC triage labels.
+
+---
+
+## 12. Elevator Pitches
+
+### 60-Second Pitch
+"I built **PhishGuard**, an ML phishing detector for both URLs and email text that deliberately questions its own results. Instead of stopping at a single accuracy number, I added three diagnostic layers: explainability so a SOC analyst sees *why* an item was flagged, out-of-distribution testing on different data sources to expose generalization drop and dataset leakage, and an adversarial robustness suite where I mutate real phishing URLs and emails—like stripping urgency words or upgrading HTTP to HTTPS—then test adversarial training to measure robustness gains against clean-accuracy cost. On my runs, the URL classifier scored {{URL_IN_F1}} F1 in-distribution versus {{URL_OOD_F1}} out-of-distribution, and the email classifier scored {{EMAIL_IN_F1}} in-distribution versus {{EMAIL_OOD_F1}} out-of-distribution. Everything shares one tested core Python module and ships in an interactive dark-themed Streamlit app."
+
+### 2-Minute Pitch
+"When I looked at common student phishing projects, almost all of them trained one model on one dataset, used a random split that leaks domains across train and test, and reported 99% accuracy without ever asking if the model actually works on new campaigns or adaptive attackers. So I built **PhishGuard: A Phishing Detector That Questions Itself**.
+
+It analyzes both URLs and emails strictly as text—never visiting malicious links and always displaying URLs defanged. For URLs, I engineered 29 lexical features like brand-vs-registered-domain mismatch, hostname entropy, punycode, and suspicious TLDs, split strictly by registered domain with `GroupShuffleSplit`, and compared Logistic Regression against Random Forest ({{URL_IN_F1}} in-distribution F1). For emails, I stripped HTML and corpus-artifact headers, normalized URLs and numbers, and compared TF-IDF + Logistic Regression against Complement Naive Bayes on validation data, selecting `{{EMAIL_MODEL_NAME}}` ({{EMAIL_IN_F1}} in-distribution F1).
+
+Then I tried to break both models. Layer 1 adds SHAP and coefficient explanations so analysts get plain-English reasons instead of a black box. Layer 2 evaluates on independent sources—showing {{URL_OOD_F1}} OOD F1 for URLs and {{EMAIL_OOD_F1}} for emails—alongside automated leakage checks. Layer 3 attacks both models with realistic evasion mutations; the toughest URL mutation was `{{URL_STRONGEST_MUTATION}}` ({{URL_STRONGEST_EVASION_RATE}} evasion) and the toughest email mutation was `{{EMAIL_STRONGEST_MUTATION}}` ({{EMAIL_STRONGEST_EVASION_RATE}} evasion), and adversarial training shifted combined-mutation recall by {{URL_ADV_GAIN}} (URL) and {{EMAIL_ADV_GAIN}} (email). Finally, I tuned recall-favoring thresholds with false-alarm estimates per 1,000 benign items, put all shared logic in `phishguard_core.py` with pytest CI, and deployed a Streamlit app with an interactive Robustness Lab."
+
+---
+
+## 13. Cybersecurity & ML Glossary
+
+- **Phishing:** Deceptive messages/links impersonating a trusted party to steal credentials, money, or access.
+- **Spear Phishing / BEC:** Targeted phishing crafted for a specific person/organization; Business Email Compromise (BEC) often has no malicious link at all, relying on impersonating an executive or vendor.
+- **SPF (Sender Policy Framework):** DNS record listing which mail servers are authorized to send email for a domain.
+- **DKIM (DomainKeys Identified Mail):** Cryptographic signature attached to an email proving the domain signed it and the body was not altered in transit.
+- **DMARC:** Policy built on SPF + DKIM telling receiving mail servers whether to monitor, quarantine, or reject failing emails, and where to send reports.
+- **IOC (Indicator of Compromise):** Observable evidence of an attack (malicious domain, IP, URL, file hash).
+- **Defanging:** Replacing `http`/`https` with `hxxp`/`hxxps` and `.` with `[.]` so malicious URLs cannot be accidentally clicked.
+- **Punycode / IDN Homograph Attack:** Encoding non-ASCII lookalike characters into `xn--...` domains (e.g., Cyrillic `а` mimicking Latin `a`).
+- **Typosquatting:** Registering slight misspellings of a brand domain (`paypa1.com`, `micosoft.com`).
+- **SOC / SIEM:** Security Operations Center (team monitoring/triaging alerts) and Security Information and Event Management (centralized log aggregation and alerting platform).
+- **TF-IDF:** Text representation weighting terms by local frequency and inverse corpus rarity.
+- **SHAP:** Game-theoretic feature attribution explaining how each feature shifted a prediction away from the baseline.
+- **Data Leakage:** Information from the test set or dataset collection process accidentally leaking into training, inflating test scores unrealistically.
+- **Overfitting:** Memorizing training quirks/noise instead of generalizable patterns.
+- **Adversarial ML / Evasion Attack:** Modifying malicious inputs at inference time to fool a deployed model.
+- **Model Drift (Concept/Data Drift):** Degradation over time as real-world inputs and attacker tactics shift away from training data.
+- **True Positive (TP) / False Positive (FP) / False Negative (FN) / True Negative (TN):** Correctly caught phishing (TP), benign flagged as phishing (FP = false alarm), missed phishing (FN = breach risk), correctly cleared benign item (TN).
+
+---
+
+## 14. Things That Did Not Work or Were Not Verified
+
+- **Live network / DOM inspection was intentionally omitted:** Visiting untrusted phishing URLs from a student machine or free cloud container is unsafe and fragile (phishing pages go offline within hours).
+- **Heavy Transformer models (BERT/RoBERTa) were not used:** They exceed the 50 MB model budget, run slower on free CPU hosting, and are harder to explain transparently than TF-IDF + linear weights.
+- **Zero-day clean-domain phishing:** Any link on a freshly registered `.com` domain using HTTPS and neutral path names (`/portal`) cannot be reliably caught by lexical features alone.
+- **Email authentication headers:** Public text datasets strip real `Authentication-Results` headers, so SPF/DKIM/DMARC verification was not empirically tested here.
