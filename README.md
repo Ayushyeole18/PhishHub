@@ -2,7 +2,7 @@
 
 > **Educational project. Not a replacement for production email security.**
 
-**Live Demo:** *(Replace this line with your Streamlit Community Cloud URL after following `DEPLOY.md`)*
+**Live Demo: "https://phishguard-5226.ai.studio"
 
 ## Summary
 
